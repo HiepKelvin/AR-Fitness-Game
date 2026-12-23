@@ -1,0 +1,589 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+  <title>RUNTAGON 3D – Global AR Fitness</title>
+  <style>
+    * { box-sizing: border-box; user-select: none; -webkit-user-select: none; }
+    body, html {
+      margin: 0; padding: 0; width: 100%; height: 100%;
+      overflow: hidden; background: #030710; color: #e6f9ff;
+      font-family: 'Segoe UI', system-ui, sans-serif;
+    }
+    #camera-feed {
+      position: fixed; inset: 0; width: 100%; height: 100%;
+      object-fit: cover; z-index: 1;
+    }
+    #webgl-container {
+      position: fixed; inset: 0; width: 100%; height: 100%; z-index: 2;
+    }
+    #damage-vignette {
+      position: fixed; inset: 0; z-index: 3; pointer-events: none;
+      box-shadow: inset 0 0 90px rgba(255, 20, 60, 0);
+      transition: box-shadow 0.15s ease-out;
+    }
+    #start-screen {
+      position: fixed; inset: 0; z-index: 20;
+      background: radial-gradient(circle at 50% 35%, rgba(0,114,255,0.22), rgba(3,7,16,0.96) 70%);
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      text-align: center; padding: 24px; backdrop-filter: blur(8px);
+    }
+    #start-screen h1 {
+      font-size: 40px; letter-spacing: 6px; margin: 0 0 6px;
+      background: linear-gradient(90deg, #00f0ff, #0072ff);
+      -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+      text-shadow: 0 0 30px rgba(0,229,255,0.4);
+    }
+    .slogan { font-size: 12px; letter-spacing: 3px; color: #7ce8ff; margin-bottom: 20px; }
+    .desc { color: #9bc4d9; max-width: 340px; line-height: 1.5; font-size: 14px; margin-bottom: 28px; }
+    .btn-primary {
+      background: linear-gradient(135deg, #00d2ff, #005bea);
+      color: #fff; border: 1px solid rgba(255,255,255,0.3);
+      padding: 15px 40px; border-radius: 30px; font-size: 15px; font-weight: bold;
+      letter-spacing: 1.5px; box-shadow: 0 0 28px rgba(0,210,255,0.55); cursor: pointer;
+    }
+    #hud { position: fixed; inset: 0; z-index: 10; pointer-events: none; display: none; }
+    .top-bar {
+      display: flex; justify-content: space-between; align-items: flex-start;
+      padding: 12px 14px; gap: 10px;
+    }
+    .panel {
+      background: rgba(4, 14, 28, 0.72); border: 1px solid rgba(0, 229, 255, 0.35);
+      border-radius: 10px; padding: 8px 12px; backdrop-filter: blur(6px);
+    }
+    .geofence-ok { color: #00ffaa; font-size: 11px; font-weight: bold; letter-spacing: 1px; }
+    .stat-line { font-size: 11px; color: #c4ecff; margin-top: 3px; }
+    .hp-bar-bg { width: 120px; height: 6px; background: rgba(255,255,255,0.18); border-radius: 3px; margin-top: 4px; overflow: hidden; }
+    .hp-bar-fill { height: 100%; width: 100%; background: linear-gradient(90deg, #00ffaa, #00c6ff); transition: width 0.2s; }
+    .boss-panel { flex: 1; max-width: 220px; text-align: center; border-color: rgba(255,60,90,0.45); }
+    .boss-title { font-size: 10px; letter-spacing: 2px; color: #ff4e6a; font-weight: bold; }
+    .boss-hp-bg { width: 100%; height: 8px; background: rgba(255,255,255,0.15); border-radius: 4px; margin-top: 4px; overflow: hidden; }
+    .boss-hp-fill { height: 100%; width: 100%; background: linear-gradient(90deg, #ff0044, #ff8800); transition: width 0.15s; }
+    #crosshair {
+      position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%);
+      width: 38px; height: 38px; pointer-events: none; transition: transform 0.08s;
+    }
+    .ch-ring {
+      position: absolute; inset: 6px; border: 1.5px solid rgba(0,229,255,0.75); border-radius: 50%;
+    }
+    .ch-dot {
+      position: absolute; top: 50%; left: 50%; width: 4px; height: 4px;
+      background: #00f0ff; border-radius: 50%; transform: translate(-50%, -50%);
+    }
+    .hit-confirm .ch-ring { border-color: #ff2e4c; transform: scale(1.35); }
+    .bottom-bar {
+      position: fixed; bottom: 16px; left: 0; right: 0;
+      display: flex; justify-content: space-between; align-items: flex-end;
+      padding: 0 16px; pointer-events: auto;
+    }
+    .weapon-list { display: flex; flex-direction: column; gap: 6px; }
+    .wpn-btn {
+      background: rgba(4, 14, 28, 0.8); color: #bfefff;
+      border: 1px solid rgba(0,229,255,0.28); padding: 6px 12px;
+      border-radius: 8px; font-size: 11px; text-align: left; cursor: pointer;
+    }
+    .wpn-btn.active { border-color: #00e5ff; background: rgba(0,229,255,0.25); color: #fff; font-weight: bold; }
+    .controls-right { display: flex; align-items: center; gap: 12px; }
+    #titan-btn {
+      background: rgba(255, 170, 0, 0.2); color: #ffd166;
+      border: 1.5px solid #ffb703; width: 62px; height: 62px; border-radius: 50%;
+      font-size: 10px; font-weight: bold; letter-spacing: 0.5px; cursor: pointer;
+    }
+    #fire-btn {
+      background: radial-gradient(circle, rgba(255,50,80,0.92), rgba(160,0,35,0.88));
+      color: #fff; border: 2px solid #ffa6b8; width: 82px; height: 82px; border-radius: 50%;
+      font-size: 13px; font-weight: bold; letter-spacing: 1px;
+      box-shadow: 0 0 26px rgba(255,50,80,0.6); cursor: pointer;
+    }
+    #ammo-hud {
+      position: fixed; bottom: 108px; right: 22px;
+      font-size: 20px; font-weight: bold; color: #00f0ff;
+      text-shadow: 0 0 12px rgba(0,240,255,0.7);
+    }
+    #alert-box {
+      position: fixed; top: 88px; left: 50%; transform: translateX(-50%);
+      background: rgba(4, 14, 28, 0.88); border: 1px solid #ffb703; color: #ffd166;
+      padding: 6px 16px; border-radius: 20px; font-size: 11px; font-weight: bold;
+      display: none; white-space: nowrap; z-index: 15;
+    }
+  </style>
+  <script src="https://unpkg.com/three@0.160.0/build/three.min.js"></script>
+</head>
+<body>
+
+  <video id="camera-feed" autoplay playsinline muted></video>
+  <div id="webgl-container"></div>
+  <div id="damage-vignette"></div>
+
+  <div id="start-screen">
+    <h1>RUNTAGON</h1>
+    <div class="slogan">MOVE TO PLAY – UNITE TO WIN</div>
+    <p class="desc">Phiên bản <strong>3D AR FPS</strong> chạy bằng WebGL & con quay hồi chuyển 360°. Xoay điện thoại để tìm mục tiêu Robot và hạ gục World Boss XERON ngay trong không gian của bạn.</p>
+    <button class="btn-primary" onclick="initExperience()">KHỞI ĐỘNG 3D AR</button>
+  </div>
+
+  <div id="hud">
+    <div class="top-bar">
+      <div class="panel">
+        <div class="geofence-ok">● GEOFENCE: AN TOÀN</div>
+        <div class="hp-bar-bg"><div class="hp-bar-fill" id="player-hp-bar"></div></div>
+        <div class="stat-line" id="fitness-hud">Bước: 0 | 0.00 kcal | Điểm: 0</div>
+        <div class="stat-line" id="titan-hud">Titan Energy: 0%</div>
+      </div>
+
+      <div class="panel boss-panel">
+        <div class="boss-title" id="boss-title">XERON – PHASE 1</div>
+        <div class="boss-hp-bg"><div class="boss-hp-fill" id="boss-hp-bar"></div></div>
+      </div>
+    </div>
+
+    <div id="alert-box"></div>
+    <div id="crosshair"><div class="ch-ring"></div><div class="ch-dot"></div></div>
+    <div id="ammo-hud">30 / 30</div>
+
+    <div class="bottom-bar">
+      <div class="weapon-list">
+        <button class="wpn-btn active" onclick="selectWeapon(0, this)">Guardian-M4A (AR)</button>
+        <button class="wpn-btn" onclick="selectWeapon(1, this)">Viper-9 (Pistol)</button>
+        <button class="wpn-btn" onclick="selectWeapon(2, this)">Omega-Piercer (Sniper)</button>
+      </div>
+      <div class="controls-right">
+        <button id="titan-btn" onclick="callTitan()">CALL<br/>TITAN</button>
+        <button id="fire-btn" onpointerdown="fireWeapon()">BẮN</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const weapons = [
+      { name: 'Guardian-M4A', dmg: 30, mag: 30, ammo: 30, reload: 1100, color: 0x00f0ff, length: 0.72 },
+      { name: 'Viper-9', dmg: 24, mag: 15, ammo: 15, reload: 800, color: 0x00ffaa, length: 0.45 },
+      { name: 'Omega-Piercer', dmg: 150, mag: 5, ammo: 5, reload: 1500, color: 0xffd166, length: 0.95 }
+    ];
+    let currentWpn = 0;
+    let isReloading = false;
+
+    let running = false;
+    let playerHp = 100;
+    let score = 0;
+    let steps = 0;
+    let titanEnergy = 0;
+    let titanActive = false;
+    let titanTimer = 0;
+    let bossHp = 2500, bossMaxHp = 2500, bossPhase = 1;
+
+    let scene, camera, renderer, gunGroup, gunBarrelMat, muzzleLight;
+    let bossGroup, bossCore, bossRing1, bossRing2;
+    let robots = [];
+    let tracers = [];
+    let sparks = [];
+    let gunRecoil = 0;
+
+    let useGyro = false;
+    let yaw = 0, pitch = 0;
+    let isDragging = false, lastX = 0, lastY = 0;
+
+    const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    function playSynth(freq, dur, type = 'sawtooth', vol = 0.08) {
+      if (audioCtx.state === 'suspended') audioCtx.resume();
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+      osc.frequency.exponentialRampToValueAtTime(freq * 0.25, audioCtx.currentTime + dur);
+      gain.gain.setValueAtTime(vol, audioCtx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + dur);
+      osc.connect(gain); gain.connect(audioCtx.destination);
+      osc.start(); osc.stop(audioCtx.currentTime + dur);
+    }
+
+    function showAlert(msg, ms = 2400) {
+      const box = document.getElementById('alert-box');
+      box.textContent = msg;
+      box.style.display = 'block';
+      setTimeout(() => box.style.display = 'none', ms);
+    }
+
+    async function initExperience() {
+      document.getElementById('start-screen').style.display = 'none';
+      document.getElementById('hud').style.display = 'block';
+      running = true;
+
+      if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+        try {
+          const stream = await navigator.mediaDevices.getUserMedia({
+            video: { facingMode: 'environment' }, audio: false
+          });
+          document.getElementById('camera-feed').srcObject = stream;
+        } catch (err) {
+          showAlert('Không bật được Camera – Đang chạy nền tối không gian 3D');
+        }
+      }
+
+      if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
+        try {
+          const res = await DeviceOrientationEvent.requestPermission();
+          if (res === 'granted') useGyro = true;
+        } catch (e) {}
+      } else if (window.DeviceOrientationEvent) {
+        useGyro = true;
+      }
+
+      if (typeof DeviceMotionEvent !== 'undefined' && typeof DeviceMotionEvent.requestPermission === 'function') {
+        try { await DeviceMotionEvent.requestPermission(); } catch (e) {}
+      }
+
+      window.addEventListener('devicemotion', (e) => {
+        const acc = e.accelerationIncludingGravity;
+        if (!acc) return;
+        const mag = Math.hypot(acc.x || 0, acc.y || 0, acc.z || 0);
+        if (mag > 14.5) {
+          steps++;
+          titanEnergy = Math.min(100, titanEnergy + 4);
+          updateHud();
+        }
+      });
+
+      window.addEventListener('deviceorientation', (e) => {
+        if (!useGyro || e.alpha === null) return;
+        const alpha = THREE.MathUtils.degToRad(e.alpha);
+        const beta = THREE.MathUtils.degToRad(e.beta || 90);
+        yaw = alpha;
+        pitch = Math.max(-0.8, Math.min(0.8, beta - Math.PI / 2));
+      });
+
+      const container = document.getElementById('webgl-container');
+      container.addEventListener('pointerdown', (e) => { isDragging = true; lastX = e.clientX; lastY = e.clientY; });
+      window.addEventListener('pointerup', () => isDragging = false);
+      window.addEventListener('pointermove', (e) => {
+        if (!isDragging) return;
+        useGyro = false;
+        yaw -= (e.clientX - lastX) * 0.005;
+        pitch = Math.max(-0.7, Math.min(0.7, pitch - (e.clientY - lastY) * 0.005));
+        lastX = e.clientX; lastY = e.clientY;
+      });
+
+      setupThreeJS();
+      updateHud();
+      animate();
+    }
+
+    function setupThreeJS() {
+      scene = new THREE.Scene();
+      camera = new THREE.PerspectiveCamera(65, window.innerWidth / window.innerHeight, 0.1, 200);
+      scene.add(camera);
+
+      renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true });
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+      document.getElementById('webgl-container').appendChild(renderer.domElement);
+
+      scene.add(new THREE.AmbientLight(0x88ccff, 0.9));
+      const dirLight = new THREE.DirectionalLight(0xffffff, 1.8);
+      dirLight.position.set(10, 20, 10);
+      scene.add(dirLight);
+      const rimLight = new THREE.PointLight(0x00e5ff, 2.5, 40);
+      rimLight.position.set(-8, 6, -12);
+      scene.add(rimLight);
+
+      buildWeaponViewModel();
+      buildBossXeron();
+
+      for (let i = 0; i < 4; i++) spawnRobot3D();
+      setInterval(() => {
+        if (running && robots.length < 5) spawnRobot3D();
+      }, 4000);
+
+      setInterval(() => {
+        if (!running || robots.length === 0) return;
+        takeDamage(5);
+      }, 3500);
+
+      window.addEventListener('resize', () => {
+        camera.aspect = window.innerWidth / window.innerHeight;
+        camera.updateProjectionMatrix();
+        renderer.setSize(window.innerWidth, window.innerHeight);
+      });
+    }
+
+    function buildWeaponViewModel() {
+      gunGroup = new THREE.Group();
+      const bodyMat = new THREE.MeshStandardMaterial({ color: 0x1b2638, metalness: 0.85, roughness: 0.25 });
+      gunBarrelMat = new THREE.MeshStandardMaterial({
+        color: 0x00f0ff, emissive: 0x00f0ff, emissiveIntensity: 0.7, metalness: 0.5, roughness: 0.2
+      });
+
+      const body = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.14, 0.52), bodyMat);
+      const rail = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.03, 0.58), gunBarrelMat);
+      rail.position.set(0, 0.075, -0.06);
+      const sight = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.05, 0.08), bodyMat);
+      sight.position.set(0, 0.09, 0.08);
+
+      muzzleLight = new THREE.PointLight(0x00f0ff, 0, 5);
+      muzzleLight.position.set(0, 0.02, -0.45);
+
+      gunGroup.add(body, rail, sight, muzzleLight);
+      gunGroup.position.set(0.26, -0.26, -0.48);
+      camera.add(gunGroup);
+    }
+
+    function buildBossXeron() {
+      bossGroup = new THREE.Group();
+      const coreMat = new THREE.MeshStandardMaterial({
+        color: 0xff1e56, emissive: 0xff0044, emissiveIntensity: 1.1, metalness: 0.4, roughness: 0.2
+      });
+      const armorMat = new THREE.MeshStandardMaterial({ color: 0x222938, metalness: 0.9, roughness: 0.25 });
+
+      bossCore = new THREE.Mesh(new THREE.IcosahedronGeometry(1.6, 1), coreMat);
+      bossRing1 = new THREE.Mesh(new THREE.TorusGeometry(2.6, 0.22, 12, 40), armorMat);
+      bossRing2 = new THREE.Mesh(new THREE.TorusGeometry(3.4, 0.14, 10, 48), coreMat);
+      bossRing2.rotation.x = Math.PI / 3;
+
+      bossGroup.add(bossCore, bossRing1, bossRing2);
+      bossGroup.position.set(0, 2.2, -18);
+      bossGroup.userData = { isBoss: true };
+      scene.add(bossGroup);
+    }
+
+    function spawnRobot3D() {
+      const rb = new THREE.Group();
+      const metal = new THREE.MeshStandardMaterial({ color: 0x2d3b52, metalness: 0.85, roughness: 0.3 });
+      const eyeMat = new THREE.MeshStandardMaterial({ color: 0x00f0ff, emissive: 0x00e5ff, emissiveIntensity: 1.5 });
+
+      const torso = new THREE.Mesh(new THREE.BoxGeometry(0.9, 1.1, 0.6), metal);
+      const head = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.45, 0.5), metal);
+      head.position.y = 0.85;
+      const visor = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.12, 0.52), eyeMat);
+      visor.position.set(0, 0.85, 0.02);
+
+      rb.add(torso, head, visor);
+      const angle = (Math.random() - 0.5) * Math.PI * 1.4;
+      const dist = 9 + Math.random() * 6;
+      rb.position.set(Math.sin(angle) * dist, 0.4 + Math.random() * 1.5, -Math.cos(angle) * dist);
+      rb.lookAt(0, rb.position.y, 0);
+      rb.userData = { isRobot: true, hp: 90, angle, dist, speed: (Math.random() > 0.5 ? 1 : -1) * 0.25 };
+
+      scene.add(rb);
+      robots.push(rb);
+    }
+
+    function selectWeapon(idx, btn) {
+      currentWpn = idx;
+      isReloading = false;
+      document.querySelectorAll('.wpn-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      gunBarrelMat.color.setHex(weapons[idx].color);
+      gunBarrelMat.emissive.setHex(weapons[idx].color);
+      muzzleLight.color.setHex(weapons[idx].color);
+      updateHud();
+    }
+
+    function callTitan() {
+      if (titanActive) return;
+      if (titanEnergy < 20) {
+        showAlert('Cần tối thiểu 20% Titan Energy (bắn robot hoặc bước đi)!');
+        return;
+      }
+      titanActive = true;
+      titanTimer = 14;
+      titanEnergy = 0;
+      playSynth(160, 0.7, 'square', 0.16);
+      showAlert('ATLAS MK01 KÍCH HOẠT! (+3x SÁT THƯƠNG)', 3200);
+      if (navigator.vibrate) navigator.vibrate([120, 60, 120]);
+      updateHud();
+    }
+
+    function takeDamage(amount) {
+      playerHp = Math.max(0, playerHp - amount);
+      const vig = document.getElementById('damage-vignette');
+      vig.style.boxShadow = 'inset 0 0 110px rgba(255, 20, 60, 0.75)';
+      setTimeout(() => vig.style.boxShadow = 'inset 0 0 90px rgba(255, 20, 60, 0)', 220);
+      if (navigator.vibrate) navigator.vibrate(40);
+      if (playerHp <= 0) {
+        showAlert('BẠN ĐÃ BỊ HẠ! TỰ ĐỘNG HỒI PHỤC HP', 2500);
+        playerHp = 100;
+      }
+      updateHud();
+    }
+
+    function fireWeapon() {
+      if (!running || isReloading) return;
+      const wpn = weapons[currentWpn];
+      if (wpn.ammo <= 0) { reloadWeapon(); return; }
+
+      wpn.ammo--;
+      gunRecoil = 0.14;
+      muzzleLight.intensity = 6;
+      playSynth(currentWpn === 2 ? 320 : 620, currentWpn === 2 ? 0.2 : 0.08);
+      if (navigator.vibrate) navigator.vibrate(20);
+
+      const raycaster = new THREE.Raycaster();
+      raycaster.setFromCamera(new THREE.Vector2(0, 0), camera);
+
+      const targets = [bossGroup, ...robots];
+      const hits = raycaster.intersectObjects(targets, true);
+
+      const startPos = new THREE.Vector3();
+      gunGroup.getWorldPosition(startPos);
+      const endPos = hits.length > 0
+        ? hits[0].point
+        : startPos.clone().add(raycaster.ray.direction.clone().multiplyScalar(40));
+
+      spawnTracer(startPos, endPos, titanActive ? 0xffb703 : wpn.color);
+
+      if (hits.length > 0) {
+        let obj = hits[0].object;
+        while (obj.parent && !obj.userData.isBoss && !obj.userData.isRobot) obj = obj.parent;
+
+        const dmg = wpn.dmg * (titanActive ? 3 : 1);
+        flashCrosshair();
+        spawnSparks3D(hits[0].point, titanActive ? 0xffb703 : 0xff2e4c);
+
+        if (obj.userData.isRobot) {
+          obj.userData.hp -= dmg;
+          if (obj.userData.hp <= 0) {
+            scene.remove(obj);
+            robots = robots.filter(r => r !== obj);
+            score += 120;
+            titanEnergy = Math.min(100, titanEnergy + 18);
+            showAlert('TIÊU DIỆT ROBOT! +120 ĐIỂM', 1200);
+          }
+        } else if (obj.userData.isBoss) {
+          bossHp = Math.max(0, bossHp - dmg);
+          score += 30;
+          titanEnergy = Math.min(100, titanEnergy + 6);
+          if (bossHp < bossMaxHp * 0.5 && bossPhase === 1) {
+            bossPhase = 2;
+            showAlert('XERON CHUYỂN SANG PHASE 2!');
+          }
+          if (bossHp <= 0) {
+            showAlert('CHIẾN THẮNG! ĐÃ HẠ GỤC XERON', 4000);
+            bossHp = bossMaxHp; bossPhase = 1;
+          }
+        }
+      }
+
+      if (wpn.ammo === 0) reloadWeapon();
+      updateHud();
+    }
+
+    function reloadWeapon() {
+      if (isReloading) return;
+      isReloading = true;
+      showAlert('Đang thay đạn...', weapons[currentWpn].reload);
+      setTimeout(() => {
+        weapons[currentWpn].ammo = weapons[currentWpn].mag;
+        isReloading = false;
+        updateHud();
+      }, weapons[currentWpn].reload);
+    }
+
+    function flashCrosshair() {
+      const ch = document.getElementById('crosshair');
+      ch.classList.add('hit-confirm');
+      setTimeout(() => ch.classList.remove('hit-confirm'), 100);
+    }
+
+    function spawnTracer(p1, p2, color) {
+      const geo = new THREE.BufferGeometry().setFromPoints([p1, p2]);
+      const mat = new THREE.LineBasicMaterial({ color, transparent: true, opacity: 1 });
+      const line = new THREE.Line(geo, mat);
+      line.userData.life = 1.0;
+      scene.add(line);
+      tracers.push(line);
+    }
+
+    function spawnSparks3D(pos, color) {
+      for (let i = 0; i < 8; i++) {
+        const mesh = new THREE.Mesh(
+          new THREE.BoxGeometry(0.12, 0.12, 0.12),
+          new THREE.MeshBasicMaterial({ color })
+        );
+        mesh.position.copy(pos);
+        mesh.userData = {
+          vx: (Math.random() - 0.5) * 0.35,
+          vy: (Math.random() - 0.2) * 0.35,
+          vz: (Math.random() - 0.5) * 0.35,
+          life: 20
+        };
+        scene.add(mesh);
+        sparks.push(mesh);
+      }
+    }
+
+    function updateHud() {
+      const wpn = weapons[currentWpn];
+      document.getElementById('ammo-hud').textContent = isReloading ? 'RELOAD...' : `${wpn.ammo} / ${wpn.mag}`;
+      document.getElementById('player-hp-bar').style.width = `${playerHp}%`;
+      document.getElementById('boss-hp-bar').style.width = `${(bossHp / bossMaxHp) * 100}%`;
+      document.getElementById('boss-title').textContent = `XERON – PHASE ${bossPhase}`;
+      document.getElementById('fitness-hud').textContent =
+        `Bước: ${steps} | ${(steps * 0.04).toFixed(2)} kcal | Điểm: ${score}`;
+      document.getElementById('titan-hud').textContent = titanActive
+        ? `TITAN ACTIVE: ${titanTimer.toFixed(0)}s`
+        : `Titan Energy: ${titanEnergy}%`;
+    }
+
+    function animate() {
+      requestAnimationFrame(animate);
+      if (!running || !renderer) return;
+
+      camera.rotation.order = 'YXZ';
+      camera.rotation.y = yaw;
+      camera.rotation.x = pitch;
+
+      const t = Date.now() * 0.003;
+      gunRecoil = THREE.MathUtils.lerp(gunRecoil, 0, 0.18);
+      muzzleLight.intensity = THREE.MathUtils.lerp(muzzleLight.intensity, 0, 0.25);
+      gunGroup.position.set(0.26, -0.26 + Math.sin(t) * 0.008, -0.48 + gunRecoil);
+      gunGroup.rotation.x = gunRecoil * 0.7;
+
+      const speedMult = bossPhase === 2 ? 2.1 : 1.0;
+      bossRing1.rotation.z += 0.015 * speedMult;
+      bossRing1.rotation.y += 0.01 * speedMult;
+      bossRing2.rotation.x -= 0.02 * speedMult;
+      bossCore.rotation.y += 0.02 * speedMult;
+      bossGroup.position.y = 2.2 + Math.sin(t * 0.8) * 0.5;
+
+      robots.forEach(rb => {
+        rb.userData.angle += rb.userData.speed * 0.01;
+        rb.position.x = Math.sin(rb.userData.angle) * rb.userData.dist;
+        rb.position.z = -Math.cos(rb.userData.angle) * rb.userData.dist;
+        rb.lookAt(0, rb.position.y, 0);
+      });
+
+      for (let i = tracers.length - 1; i >= 0; i--) {
+        tracers[i].userData.life -= 0.15;
+        tracers[i].material.opacity = tracers[i].userData.life;
+        if (tracers[i].userData.life <= 0) {
+          scene.remove(tracers[i]);
+          tracers.splice(i, 1);
+        }
+      }
+      for (let i = sparks.length - 1; i >= 0; i--) {
+        const s = sparks[i];
+        s.position.x += s.userData.vx;
+        s.position.y += s.userData.vy;
+        s.position.z += s.userData.vz;
+        s.userData.life--;
+        if (s.userData.life <= 0) {
+          scene.remove(s);
+          sparks.splice(i, 1);
+        }
+      }
+
+      if (titanActive) {
+        titanTimer -= 1 / 60;
+        if (titanTimer <= 0) {
+          titanActive = false;
+          showAlert('Titan đã hết năng lượng!');
+        }
+        updateHud();
+      }
+
+      renderer.render(scene, camera);
+    }
+  </script>
+</body>
+</html>
